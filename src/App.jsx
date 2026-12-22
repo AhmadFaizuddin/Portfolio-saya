@@ -27,6 +27,7 @@ export default function App() {
   const ptrRef = useRef({ x: 0, y: 0 });
   const scrollRef = useRef({ target: 0, current: 0 });
   const cursorRef = useRef(null);
+  const emblemRef = useRef(null);
 
   const isTablet = vw <= 1023;
   const isMobile = vw <= 767;
@@ -154,7 +155,7 @@ export default function App() {
     return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', rsz); };
   }, []);
 
-  // 3. 120-Frame Cave Parallax + Scroll Loop
+  // 3. 120-Frame Cave Parallax + Scroll Loop + Continuous/Scroll-Velocity Spinning Emblem
   useEffect(() => {
     const c = caveRef.current;
     const gl = c ? (c.getContext('webgl', { alpha: false }) || c.getContext('experimental-webgl')) : null;
@@ -174,11 +175,27 @@ export default function App() {
     const rsz = () => { if (!c || !gl) return; const dpr = Math.min(window.devicePixelRatio || 1, 2); c.width = window.innerWidth * dpr; c.height = window.innerHeight * dpr; gl.viewport(0, 0, c.width, c.height); };
     window.addEventListener('resize', rsz); rsz();
     let lastIdx = -1, raf;
+    let angle = 0, vel = 24, lastTime = performance.now(), lastY = window.scrollY;
+
     const render = () => {
       scrollRef.current.current += (scrollRef.current.target - scrollRef.current.current) * 0.09;
       ptrRef.current.x += (mouseRef.current.x - ptrRef.current.x) * 0.055;
       ptrRef.current.y += (mouseRef.current.y - ptrRef.current.y) * 0.055;
       setProgress(scrollRef.current.current);
+
+      const now = performance.now();
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      const dy = window.scrollY - lastY;
+      lastY = window.scrollY;
+      vel += dy * 0.85;
+      vel += (24 - vel) * 0.08;
+      angle = (angle + vel * dt) % 360;
+      if (emblemRef.current) {
+        const sc = 0.58 + scrollRef.current.current * 0.52;
+        emblemRef.current.style.transform = `translate(-50%, -50%) rotate(${angle.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
+      }
+
       if (gl && pr) {
         const idx = Math.round(scrollRef.current.current * 119);
         let fr = null;
@@ -279,11 +296,28 @@ export default function App() {
           <canvas ref={caveRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1, opacity: caveReady ? 1 : 0, transition: 'opacity 0.6s ease' }} />
           <div style={{ position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none', background: 'linear-gradient(180deg, rgba(0,0,0,0.16), transparent 25%, transparent 62%, rgba(0,0,0,0.54))' }} />
 
+          {/* Continuous + Scroll-Velocity Rotating Ice Emblem */}
+          <svg
+            ref={emblemRef}
+            viewBox="0 0 200 200"
+            fill="none"
+            style={{
+              position: 'absolute', left: '50%', top: '48%',
+              width: 'clamp(140px, 24vw, 310px)', height: 'clamp(140px, 24vw, 310px)',
+              transform: 'translate(-50%, -50%)', zIndex: 3, pointerEvents: 'none',
+              opacity: startupReady ? 0.82 : 0, transition: 'opacity 0.8s ease',
+              filter: 'drop-shadow(0 0 22px rgba(96,154,202,0.55))'
+            }}
+          >
+            <path d="M100 18 L128 34 L128 68 L156 84 L172 114 L156 146 L124 146 L100 162 L76 146 L44 146 L28 114 L44 84 L72 68 L72 34 Z" fill="rgba(186,230,253,0.12)" stroke="rgba(224,242,254,0.85)" strokeWidth="2.5" strokeLinejoin="round" />
+            <path d="M100 58 L114 96 L142 122 L100 112 L58 122 L86 96 Z" fill="rgba(224,242,254,0.16)" stroke="#e0f2fe" strokeWidth="2" strokeLinejoin="round" />
+          </svg>
+
           {/* Header (hidden until startup finishes 100%) */}
           <header style={{ boxSizing: 'border-box', position: 'absolute', top: 0, left: 0, width: '100%', padding: isMobile ? '12px 14px' : '18px 28px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '10px', zIndex: 15, opacity: startupReady ? 1 : 0, pointerEvents: startupReady ? 'auto' : 'none', transition: 'opacity 0.8s ease' }}>
             <div onClick={() => scrollTo(0)} style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: isMobile ? '14px' : '18px', fontWeight: 800, letterSpacing: '0.14em' }}>
               <span style={{ width: '9px', height: '9px', background: 'linear-gradient(135deg, #8053A1, #4f6bff)', borderRadius: '50%' }} />
-              <span>MY PORTFOLIO</span>
+              <span>AHMAD FAIZUDDIN</span>
             </div>
             <nav style={{ order: isTablet ? 3 : 0, width: isTablet ? '100%' : 'auto', display: 'flex', gap: '4px', padding: '4px', border: '1px solid rgba(255,255,255,0.25)', borderRadius: '99px', background: 'rgba(255,255,255,0.12)', overflowX: 'auto' }}>
               {[['1. About Me', 0], ['2. Projects', 0.38], ['3. Skills', 0.72], ['4. Resume', 0.92]].map(([l, p], i) => (
