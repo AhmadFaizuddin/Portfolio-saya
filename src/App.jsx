@@ -27,7 +27,6 @@ export default function App() {
   const ptrRef = useRef({ x: 0, y: 0 });
   const scrollRef = useRef({ target: 0, current: 0 });
   const cursorRef = useRef(null);
-  const emblemRef = useRef(null);
 
   const isTablet = vw <= 1023;
   const isMobile = vw <= 767;
@@ -155,15 +154,30 @@ export default function App() {
     return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', rsz); };
   }, []);
 
-  // 3. 120-Frame Cave Parallax + Scroll Loop + Continuous/Scroll-Velocity Spinning Emblem
+  // 3. 120-Frame Cave Parallax + Direct Emblem WebGL Rotation (Continuous + Scroll Speed)
   useEffect(() => {
     const c = caveRef.current;
     const gl = c ? (c.getContext('webgl', { alpha: false }) || c.getContext('experimental-webgl')) : null;
     let pr, tc, td;
     if (gl) {
       const vs = `attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}`;
-      const fs = `precision mediump float;uniform sampler2D c,d;uniform vec2 p,s,sc;varying vec2 v;
-        void main(){vec2 uv=(v-.5)*sc+.5;float dp=texture2D(d,uv).r;gl_FragColor=texture2D(c,clamp(uv+p*s*(dp-.5)*2.,vec2(.008),vec2(.992)));}`;
+      const fs = `precision mediump float;uniform sampler2D c,d;uniform vec2 p,s,sc;uniform float sp,pg,asp;varying vec2 v;
+        void main(){
+          vec2 uv=(v-.5)*sc+.5;
+          float dp=texture2D(d,uv).r;
+          vec2 disp=clamp(uv+p*s*(dp-.5)*2.,vec2(.008),vec2(.992));
+          vec2 ctr=vec2(.5,.49);
+          vec2 q=disp-ctr;
+          q.x*=asp;
+          float r=length(q);
+          float rad=mix(.11,.29,pg);
+          float mask=1.-smoothstep(rad*.65,rad*1.15,r);
+          float a=sp*mask;
+          float ca=cos(a),sa=sin(a);
+          vec2 rq=vec2(q.x*ca-q.y*sa,q.x*sa+q.y*ca);
+          rq.x/=asp;
+          gl_FragColor=texture2D(c,clamp(ctr+rq,vec2(.008),vec2(.992)));
+        }`;
       const mk = (tp, s) => { const sh = gl.createShader(tp); gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
       pr = gl.createProgram(); gl.attachShader(pr, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, mk(gl.FRAGMENT_SHADER, fs));
       gl.linkProgram(pr); gl.useProgram(pr);
@@ -175,7 +189,7 @@ export default function App() {
     const rsz = () => { if (!c || !gl) return; const dpr = Math.min(window.devicePixelRatio || 1, 2); c.width = window.innerWidth * dpr; c.height = window.innerHeight * dpr; gl.viewport(0, 0, c.width, c.height); };
     window.addEventListener('resize', rsz); rsz();
     let lastIdx = -1, raf;
-    let angle = 0, vel = 24, lastTime = performance.now(), lastY = window.scrollY;
+    let spinRad = 0, spinVel = 0.42, lastTime = performance.now(), lastY = window.scrollY;
 
     const render = () => {
       scrollRef.current.current += (scrollRef.current.target - scrollRef.current.current) * 0.09;
@@ -188,13 +202,9 @@ export default function App() {
       lastTime = now;
       const dy = window.scrollY - lastY;
       lastY = window.scrollY;
-      vel += dy * 0.85;
-      vel += (24 - vel) * 0.08;
-      angle = (angle + vel * dt) % 360;
-      if (emblemRef.current) {
-        const sc = 0.58 + scrollRef.current.current * 0.52;
-        emblemRef.current.style.transform = `translate(-50%, -50%) rotate(${angle.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
-      }
+      spinVel += dy * 0.015;
+      spinVel += (0.42 - spinVel) * 0.08;
+      spinRad = (spinRad + spinVel * dt) % (Math.PI * 2);
 
       if (gl && pr) {
         const idx = Math.round(scrollRef.current.current * 119);
@@ -218,6 +228,9 @@ export default function App() {
           gl.uniform2f(gl.getUniformLocation(pr, 'sc'), wA > iA ? 1 : wA / iA, wA > iA ? iA / wA : 1);
           gl.uniform2f(gl.getUniformLocation(pr, 'p'), ptrRef.current.x, ptrRef.current.y);
           gl.uniform2f(gl.getUniformLocation(pr, 's'), DEPTH.x, DEPTH.y);
+          gl.uniform1f(gl.getUniformLocation(pr, 'sp'), spinRad);
+          gl.uniform1f(gl.getUniformLocation(pr, 'pg'), scrollRef.current.current);
+          gl.uniform1f(gl.getUniformLocation(pr, 'asp'), iA);
           gl.uniform1i(gl.getUniformLocation(pr, 'c'), 0); gl.uniform1i(gl.getUniformLocation(pr, 'd'), 1);
           gl.drawArrays(gl.TRIANGLES, 0, 6);
         }
@@ -295,23 +308,6 @@ export default function App() {
           <canvas ref={shaderRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 0 }} />
           <canvas ref={caveRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1, opacity: caveReady ? 1 : 0, transition: 'opacity 0.6s ease' }} />
           <div style={{ position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none', background: 'linear-gradient(180deg, rgba(0,0,0,0.16), transparent 25%, transparent 62%, rgba(0,0,0,0.54))' }} />
-
-          {/* Continuous + Scroll-Velocity Rotating Ice Emblem */}
-          <svg
-            ref={emblemRef}
-            viewBox="0 0 200 200"
-            fill="none"
-            style={{
-              position: 'absolute', left: '50%', top: '48%',
-              width: 'clamp(140px, 24vw, 310px)', height: 'clamp(140px, 24vw, 310px)',
-              transform: 'translate(-50%, -50%)', zIndex: 3, pointerEvents: 'none',
-              opacity: startupReady ? 0.82 : 0, transition: 'opacity 0.8s ease',
-              filter: 'drop-shadow(0 0 22px rgba(96,154,202,0.55))'
-            }}
-          >
-            <path d="M100 18 L128 34 L128 68 L156 84 L172 114 L156 146 L124 146 L100 162 L76 146 L44 146 L28 114 L44 84 L72 68 L72 34 Z" fill="rgba(186,230,253,0.12)" stroke="rgba(224,242,254,0.85)" strokeWidth="2.5" strokeLinejoin="round" />
-            <path d="M100 58 L114 96 L142 122 L100 112 L58 122 L86 96 Z" fill="rgba(224,242,254,0.16)" stroke="#e0f2fe" strokeWidth="2" strokeLinejoin="round" />
-          </svg>
 
           {/* Header (hidden until startup finishes 100%) */}
           <header style={{ boxSizing: 'border-box', position: 'absolute', top: 0, left: 0, width: '100%', padding: isMobile ? '12px 14px' : '18px 28px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '10px', zIndex: 15, opacity: startupReady ? 1 : 0, pointerEvents: startupReady ? 'auto' : 'none', transition: 'opacity 0.8s ease' }}>
